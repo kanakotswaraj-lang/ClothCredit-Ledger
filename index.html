@@ -117,9 +117,11 @@
 
       <!-- Filter Pills -->
       <div class="flex gap-1.5 mb-3 overflow-x-auto pb-1">
-        <button onclick="setCustomerFilter('all')" id="filterAll" class="px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-700 text-white">All Customers</button>
-        <button onclick="setCustomerFilter('due')" id="filterDue" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300">Pending Due</button>
-        <button onclick="setCustomerFilter('clear')" id="filterClear" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300">Zero Balance</button>
+        <button onclick="setCustomerFilter('all')" id="filterAll" class="px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-700 text-white whitespace-nowrap">All Customers</button>
+        <button onclick="setCustomerFilter('due')" id="filterDue" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300 whitespace-nowrap">Pending Due</button>
+        <button onclick="setCustomerFilter('weekDue')" id="filterWeekDue" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300 whitespace-nowrap">Due This Week</button>
+        <button onclick="setCustomerFilter('minus')" id="filterMinus" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300 whitespace-nowrap">Minus Alert</button>
+        <button onclick="setCustomerFilter('clear')" id="filterClear" class="px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300 whitespace-nowrap">Zero Balance</button>
       </div>
 
       <!-- Customer List -->
@@ -143,11 +145,14 @@
     <!-- TAB 3: INCOME & ACCOUNT REPORT -->
     <section id="tabReports" class="hidden animate-fade-in">
       <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-3">
-        <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center justify-between gap-2 mb-3">
           <h2 class="text-base font-bold text-slate-800">Income & Account Summary</h2>
-          <button onclick="printDailySummaryReceipt()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1">
-            <span>🖨️</span> Print Summary
-          </button>
+          <div class="flex gap-1.5">
+            <button onclick="setReportToday()" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold px-2.5 py-2 rounded-lg">Today</button>
+            <button onclick="printDailySummaryReceipt()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-3 py-2 rounded-lg flex items-center gap-1">
+              <span>🖨️</span> Print Summary
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-2 mb-3">
@@ -169,6 +174,9 @@
           <div class="flex justify-between py-1">
             <span class="text-slate-600">Total Cash/UPI Collected:</span>
             <span id="repCollectionTotal" class="font-bold text-emerald-600">₹0</span>
+          </div>
+          <div class="flex justify-between py-1 text-xs text-slate-500 pl-2">
+            <span>• Cash: <b id="repCashTotal" class="text-slate-700">₹0</b> | UPI/GPay: <b id="repUpiTotal" class="text-slate-700">₹0</b></span>
           </div>
           <div class="flex justify-between py-1">
             <span class="text-slate-600">Total Purchase Expense:</span>
@@ -378,6 +386,7 @@
         <div>
           <span class="text-[11px] font-bold text-slate-500 uppercase block">Pending Balance</span>
           <span id="ledgerPendingDue" class="text-xl font-extrabold text-rose-600">₹0</span>
+          <span id="ledgerMinusWarning" class="hidden text-[11px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-md mt-1 inline-block">⚠️ Minus Balance: Check entries</span>
         </div>
         <div class="flex flex-wrap gap-1.5 justify-end">
           <button id="btnLedgerEditCust" class="bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-2.5 py-1.5 rounded-lg">✏️ Edit</button>
@@ -439,6 +448,7 @@
 
         <hr class="my-2" />
 
+        <p id="lastBackupText" class="text-[11px] text-slate-500 font-semibold">Last Backup: Not exported yet</p>
         <div class="grid grid-cols-2 gap-2">
           <button onclick="exportBackupJSON()" class="bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs">⬇️ Download Backup</button>
           <label class="bg-slate-700 text-white font-bold py-2.5 rounded-xl text-xs text-center cursor-pointer">
@@ -459,7 +469,8 @@
     let appData = {
       settings: {
         shopName: 'KERALA TEXTILES MOBILE',
-        shopPhone: '9876543210'
+        shopPhone: '9876543210',
+        lastBackup: ''
       },
       customers: [],
       transactions: [], // { id, customerId, type: 'sale'|'payment', items, amount, advance, mode, date, note }
@@ -479,11 +490,30 @@
       return d.toISOString().split('T')[0];
     }
 
+    function isPaidWithin7Days(lastPaidDate) {
+      if (!lastPaidDate) return false;
+      const paidTime = new Date(lastPaidDate + 'T00:00:00').getTime();
+      const nowTime = new Date(todayISO() + 'T00:00:00').getTime();
+      const diffDays = (nowTime - paidTime) / (1000 * 60 * 60 * 24);
+      return diffDays >= 0 && diffDays <= 7;
+    }
+
     function loadData() {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         try {
-          appData = JSON.parse(raw);
+          const parsed = JSON.parse(raw);
+          appData = {
+            settings: {
+              shopName: 'KERALA TEXTILES MOBILE',
+              shopPhone: '9876543210',
+              lastBackup: '',
+              ...(parsed.settings || {})
+            },
+            customers: Array.isArray(parsed.customers) ? parsed.customers : [],
+            transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+            purchases: Array.isArray(parsed.purchases) ? parsed.purchases : []
+          };
         } catch (e) {
           console.error('Failed to parse saved data', e);
         }
@@ -518,20 +548,34 @@
     function getCustomerStats(custId) {
       let totalSales = 0;
       let totalPaid = 0;
+      let lastPaidDate = '';
+
       appData.transactions.forEach(t => {
         if (t.customerId === custId) {
           if (t.type === 'sale') {
             totalSales += Number(t.amount || 0);
-            totalPaid += Number(t.advance || 0);
+            const adv = Number(t.advance || 0);
+            totalPaid += adv;
+            if (adv > 0 && (!lastPaidDate || t.date > lastPaidDate)) {
+              lastPaidDate = t.date;
+            }
           } else if (t.type === 'payment') {
             totalPaid += Number(t.amount || 0);
+            if (!lastPaidDate || t.date > lastPaidDate) {
+              lastPaidDate = t.date;
+            }
           }
         }
       });
+
+      const balance = totalSales - totalPaid;
       return {
         totalSales,
         totalPaid,
-        balance: totalSales - totalPaid
+        balance,
+        isMinus: balance < 0,
+        lastPaidDate,
+        paidThisWeek: isPaidWithin7Days(lastPaidDate)
       };
     }
 
@@ -577,12 +621,19 @@
 
     function setCustomerFilter(filter) {
       currentFilter = filter;
-      ['all', 'due', 'clear'].forEach(f => {
-        const btn = document.getElementById('filter' + f.charAt(0).toUpperCase() + f.slice(1));
-        if (f === filter) {
-          btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-700 text-white';
+      const map = {
+        all: 'filterAll',
+        due: 'filterDue',
+        weekDue: 'filterWeekDue',
+        minus: 'filterMinus',
+        clear: 'filterClear'
+      };
+      Object.entries(map).forEach(([key, id]) => {
+        const btn = document.getElementById(id);
+        if (key === filter) {
+          btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-700 text-white whitespace-nowrap';
         } else {
-          btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300';
+          btn.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-white text-slate-700 border border-slate-300 whitespace-nowrap';
         }
       });
       renderCustomers();
@@ -596,7 +647,9 @@
       const filtered = appData.customers.filter(c => {
         const stats = getCustomerStats(c.id);
         if (currentFilter === 'due' && stats.balance <= 0) return false;
-        if (currentFilter === 'clear' && stats.balance > 0) return false;
+        if (currentFilter === 'weekDue' && (stats.balance <= 0 || stats.paidThisWeek)) return false;
+        if (currentFilter === 'minus' && !stats.isMinus) return false;
+        if (currentFilter === 'clear' && stats.balance !== 0) return false;
         if (!q) return true;
         return (
           c.name.toLowerCase().includes(q) ||
@@ -612,20 +665,32 @@
 
       filtered.forEach(c => {
         const stats = getCustomerStats(c.id);
+        const weekBadge = stats.balance > 0
+          ? (stats.paidThisWeek
+              ? `<span class="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full">Paid This Wk</span>`
+              : `<span class="text-[10px] bg-amber-50 text-amber-800 font-bold px-2 py-0.5 rounded-full">Due This Wk</span>`)
+          : '';
+        const minusBadge = stats.isMinus
+          ? `<span class="text-[10px] bg-rose-100 text-rose-700 font-extrabold px-2 py-0.5 rounded-full">⚠️ Minus</span>`
+          : '';
+
         const card = document.createElement('div');
-        card.className = 'bg-white p-3.5 rounded-xl shadow-sm border border-slate-200';
+        card.className = `bg-white p-3.5 rounded-xl shadow-sm border ${stats.isMinus ? 'border-rose-300' : 'border-slate-200'}`;
         card.innerHTML = `
           <div class="flex justify-between items-start gap-2">
             <div onclick="openLedgerModal('${c.id}')" class="cursor-pointer flex-1">
-              <div class="flex items-center gap-2">
+              <div class="flex items-center flex-wrap gap-1.5">
                 <h4 class="font-bold text-base text-slate-900">${escapeHtml(c.name)}</h4>
                 ${c.weeklyTarget ? `<span class="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded-full">₹${c.weeklyTarget}/wk</span>` : ''}
+                ${weekBadge}
+                ${minusBadge}
               </div>
               <p class="text-xs text-slate-500 mt-0.5">📍 ${escapeHtml(c.place || '')} ${c.phone ? '• 📞 ' + escapeHtml(c.phone) : ''}</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">Last Paid: <span class="font-semibold text-slate-600">${stats.lastPaidDate || 'None'}</span></p>
             </div>
             <div class="text-right">
               <span class="text-[10px] font-bold text-slate-400 uppercase block">Balance Due</span>
-              <span class="text-base font-extrabold ${stats.balance > 0 ? 'text-rose-600' : 'text-emerald-600'}">${formatCurrency(stats.balance)}</span>
+              <span class="text-base font-extrabold ${stats.balance > 0 ? 'text-rose-600' : (stats.isMinus ? 'text-amber-700' : 'text-emerald-600')}">${formatCurrency(stats.balance)}</span>
             </div>
           </div>
           <div class="grid grid-cols-4 gap-1.5 mt-3 pt-2.5 border-t border-slate-100">
@@ -668,12 +733,21 @@
       `).join('');
     }
 
+    function setReportToday() {
+      const t = todayISO();
+      document.getElementById('reportFromDate').value = t;
+      document.getElementById('reportToDate').value = t;
+      renderReports();
+    }
+
     function renderReports() {
       const from = document.getElementById('reportFromDate').value;
       const to = document.getElementById('reportToDate').value;
 
       let salesTotal = 0;
       let colTotal = 0;
+      let cashTotal = 0;
+      let upiTotal = 0;
       let purTotal = 0;
 
       const filteredTx = appData.transactions.filter(t => {
@@ -685,9 +759,17 @@
       filteredTx.forEach(t => {
         if (t.type === 'sale') {
           salesTotal += Number(t.amount || 0);
-          colTotal += Number(t.advance || 0);
+          const adv = Number(t.advance || 0);
+          colTotal += adv;
+          cashTotal += adv;
         } else {
-          colTotal += Number(t.amount || 0);
+          const amt = Number(t.amount || 0);
+          colTotal += amt;
+          if ((t.mode || '').toLowerCase().includes('upi') || (t.mode || '').toLowerCase().includes('gpay')) {
+            upiTotal += amt;
+          } else {
+            cashTotal += amt;
+          }
         }
       });
 
@@ -709,6 +791,8 @@
 
       document.getElementById('repSalesTotal').textContent = formatCurrency(salesTotal);
       document.getElementById('repCollectionTotal').textContent = formatCurrency(colTotal);
+      document.getElementById('repCashTotal').textContent = formatCurrency(cashTotal);
+      document.getElementById('repUpiTotal').textContent = formatCurrency(upiTotal);
       document.getElementById('repPurchaseTotal').textContent = formatCurrency(purTotal);
       document.getElementById('repNetCash').textContent = formatCurrency(colTotal - purTotal);
       document.getElementById('repOverallDue').textContent = formatCurrency(allSales - allPaid);
@@ -726,7 +810,7 @@
         const custName = cust ? cust.name : 'Unknown';
         const isSale = t.type === 'sale';
         return `
-          <div class="bg-white p-3 rounded-xl border border-slate-200 flex justify-between items-center">
+          <div class="bg-white p-3 rounded-xl border border-slate-200 flex justify-between items-center gap-2">
             <div>
               <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isSale ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}">
                 ${isSale ? 'CREDIT SALE' : 'COLLECTION'}
@@ -740,6 +824,10 @@
                 ${isSale ? formatCurrency(t.amount) : '+' + formatCurrency(t.amount)}
               </div>
               ${isSale && t.advance > 0 ? `<div class="text-[11px] text-emerald-600 font-semibold">Adv: ${formatCurrency(t.advance)}</div>` : ''}
+              <div class="flex gap-2 mt-1 justify-end text-[11px] font-bold">
+                <button onclick="${isSale ? `openCreditSaleModal('${t.customerId}', '${t.id}')` : `openPaymentModal('${t.customerId}', '${t.id}')`}" class="text-indigo-600">Edit</button>
+                <button onclick="deleteTransaction('${t.id}')" class="text-rose-600">Del</button>
+              </div>
             </div>
           </div>
         `;
@@ -942,7 +1030,14 @@
     function updatePayModalDueHint() {
       const custId = document.getElementById('payCustomerSelect').value;
       const stats = getCustomerStats(custId);
-      document.getElementById('payModalDueHint').textContent = `Current Balance Due: ${formatCurrency(stats.balance)}`;
+      const hintEl = document.getElementById('payModalDueHint');
+      if (stats.isMinus) {
+        hintEl.textContent = `⚠️ Minus Balance: ${formatCurrency(stats.balance)} (Paid more than total sale)`;
+        hintEl.className = 'text-xs font-bold text-amber-700 mt-1';
+      } else {
+        hintEl.textContent = `Current Balance Due: ${formatCurrency(stats.balance)}`;
+        hintEl.className = 'text-xs font-semibold text-rose-600 mt-1';
+      }
     }
 
     function savePayment(e) {
@@ -988,7 +1083,9 @@
       if (!confirm('Delete this transaction entry?')) return;
       appData.transactions = appData.transactions.filter(t => t.id !== txId);
       saveData();
-      if (activeLedgerCustomerId) openLedgerModal(activeLedgerCustomerId);
+      if (activeLedgerCustomerId && !document.getElementById('ledgerModal').classList.contains('hidden')) {
+        openLedgerModal(activeLedgerCustomerId);
+      }
     }
 
     // ==========================================
@@ -1058,7 +1155,16 @@
 
       document.getElementById('ledgerCustName').textContent = cust.name;
       document.getElementById('ledgerCustMeta').textContent = `${cust.place || ''} ${cust.phone ? '• ' + cust.phone : ''}`;
-      document.getElementById('ledgerPendingDue').textContent = formatCurrency(stats.balance);
+      const dueEl = document.getElementById('ledgerPendingDue');
+      dueEl.textContent = formatCurrency(stats.balance);
+      dueEl.className = `text-xl font-extrabold ${stats.balance > 0 ? 'text-rose-600' : (stats.isMinus ? 'text-amber-700' : 'text-emerald-600')}`;
+
+      const warnEl = document.getElementById('ledgerMinusWarning');
+      if (stats.isMinus) {
+        warnEl.classList.remove('hidden');
+      } else {
+        warnEl.classList.add('hidden');
+      }
 
       document.getElementById('btnLedgerEditCust').onclick = () => openCustomerModal(custId);
       document.getElementById('btnLedgerDeleteCust').onclick = () => deleteCustomer(custId);
@@ -1318,6 +1424,9 @@
     function openSettingsModal() {
       document.getElementById('settingShopName').value = appData.settings.shopName || '';
       document.getElementById('settingShopPhone').value = appData.settings.shopPhone || '';
+      document.getElementById('lastBackupText').textContent = appData.settings.lastBackup
+        ? `Last Backup: ${appData.settings.lastBackup}`
+        : 'Last Backup: Not exported yet';
       openModal('settingsModal');
     }
 
@@ -1329,6 +1438,10 @@
     }
 
     function exportBackupJSON() {
+      appData.settings.lastBackup = new Date().toLocaleString('en-IN');
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+      document.getElementById('lastBackupText').textContent = `Last Backup: ${appData.settings.lastBackup}`;
+
       const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1346,7 +1459,17 @@
         try {
           const parsed = JSON.parse(evt.target.result);
           if (parsed && Array.isArray(parsed.customers)) {
-            appData = parsed;
+            appData = {
+              settings: {
+                shopName: 'KERALA TEXTILES MOBILE',
+                shopPhone: '9876543210',
+                lastBackup: '',
+                ...(parsed.settings || {})
+              },
+              customers: parsed.customers,
+              transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+              purchases: Array.isArray(parsed.purchases) ? parsed.purchases : []
+            };
             saveData();
             closeModal('settingsModal');
             alert('Backup restored successfully!');

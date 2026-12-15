@@ -37,6 +37,7 @@
         color: #000000 !important;
         font-family: 'Courier New', Courier, monospace !important;
         font-size: 11px !important;
+        font-weight: 900 !important;
         line-height: 1.35 !important;
         box-shadow: none !important;
         border: none !important;
@@ -404,7 +405,7 @@
 
       <!-- 58mm Thermal Roll Box -->
       <div class="bg-slate-200 p-3 rounded-xl flex justify-center max-h-[55vh] overflow-y-auto">
-        <pre id="thermalPrintPreviewArea" class="bg-white text-black font-mono text-[11px] leading-snug p-2.5 shadow border border-slate-300 w-[58mm] whitespace-pre-wrap break-words"></pre>
+        <pre id="thermalPrintPreviewArea" class="bg-white text-black font-mono font-bold text-[11px] leading-snug p-2.5 shadow border border-slate-300 w-[58mm] whitespace-pre-wrap break-words"></pre>
       </div>
 
       <div class="grid grid-cols-2 gap-2 mt-3">
@@ -1284,11 +1285,15 @@
       }
       try {
         const encoder = new TextEncoder();
-        const initCmd = new Uint8Array([0x1B, 0x40]); // ESC @ Initialize
+        // ESC @ (Init) + ESC E 1 (Bold On) + ESC G 1 (Double-Strike On)
+        const initCmd = new Uint8Array([0x1B, 0x40, 0x1B, 0x45, 0x01, 0x1B, 0x47, 0x01]);
         const textBytes = encoder.encode(currentReceiptText);
-        const fullPayload = new Uint8Array(initCmd.length + textBytes.length);
+        const endCmd = new Uint8Array([0x1B, 0x47, 0x00, 0x1B, 0x45, 0x00]);
+
+        const fullPayload = new Uint8Array(initCmd.length + textBytes.length + endCmd.length);
         fullPayload.set(initCmd, 0);
         fullPayload.set(textBytes, initCmd.length);
+        fullPayload.set(endCmd, initCmd.length + textBytes.length);
 
         const chunkSize = 100;
         for (let i = 0; i < fullPayload.length; i += chunkSize) {
@@ -1298,7 +1303,7 @@
           } else {
             await btCharacteristic.writeValue(chunk);
           }
-          await new Promise(r => setTimeout(r, 30));
+          await new Promise(r => setTimeout(r, 35));
         }
       } catch (err) {
         alert('Print failed: ' + err.message + '. Reconnecting...');
